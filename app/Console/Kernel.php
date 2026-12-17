@@ -25,6 +25,12 @@ class Kernel extends ConsoleKernel
         // right after submit.
         $schedule->command('submissions:auto-verify')->everyMinute()->withoutOverlapping();
 
+        // Instagram task posts: re-read during the task duration; notify the
+        // contributor, business and staff on edit / delete / restore. Runs
+        // hourly and only checks posts whose last check is 6+ hours old
+        // (IG_MONITOR_EVERY_HOURS), so the load is spread out.
+        $schedule->command('instagram:monitor-posts')->hourly()->withoutOverlapping();
+
         // Social robo: re-check every OAuth-connected social channel daily.
         $schedule->command('robo:verify-social-channels')->daily();
 

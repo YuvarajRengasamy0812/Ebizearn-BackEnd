@@ -53,5 +53,16 @@ return [
         'final_check_max_attempts' => (int) env('IG_FINAL_CHECK_MAX_ATTEMPTS', 5),
         // Graph API version for graph.instagram.com.
         'graph_version' => env('IG_GRAPH_VERSION', 'v21.0'),
+
+        // Publish to Instagram from the task page (Instagram Content
+        // Publishing API). Needs the instagram_business_content_publish
+        // permission approved in Meta App Review. Leave it off until then:
+        // asking for an unapproved permission breaks "Connect Instagram" for
+        // everyone who is not a tester of the Meta app.
+        'publish_enabled' => (bool) env('IG_PUBLISH_ENABLED', false),
+        // How often a post is re-read during the task duration (hours).
+        'monitor_every_hours' => (int) env('IG_MONITOR_EVERY_HOURS', 6),
+        // Waiting for Instagram to finish processing a video before publishing (seconds).
+        'publish_wait_seconds' => (int) env('IG_PUBLISH_WAIT_SECONDS', 90),
     ],
 ];

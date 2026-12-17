@@ -128,6 +128,9 @@ class ContributorTaskHistoryController extends Controller
                     'reward_status' => $submission->reward_status,
                     'final_check_due_at' => $submission->final_check_due_at,
                     'post_url' => $submission->platform_post_url,
+                    'post_status' => $submission->post_status,
+                    'last_monitored_at' => $submission->last_monitored_at,
+                    'published_via' => $submission->published_via,
                 ] : null,
                 'appeal' => $submission?->appeal ? [
                     'status' => $submission->appeal->status,
@@ -182,6 +185,10 @@ class ContributorTaskHistoryController extends Controller
                 ['final', 'verified'] => 'Final check passed — post still live',
                 ['final', 'failed'] => 'Final check failed',
                 ['final', 'inconclusive'] => 'Final check could not confirm the post',
+                // 6-hourly watch of the Instagram post during the duration.
+                ['monitor', 'verified'] => str_contains((string) $v->reason, 'edited') ? 'Post edited — still meets the task' : 'Post checked — live on Instagram',
+                ['monitor', 'failed'] => str_contains((string) $v->reason, 'edited') ? 'Post edited — required text missing' : 'Post removed from Instagram',
+                ['monitor', 'inconclusive'] => 'Post check delayed',
                 default => 'Verification update',
             };
             $tone = $v->outcome === 'verified' ? 'success' : ($v->outcome === 'failed' ? 'danger' : 'warning');
@@ -295,6 +302,8 @@ class ContributorTaskHistoryController extends Controller
             'submitted_at' => $s?->created_at,
             'reviewed_at' => $s?->reviewed_at,
             'final_check_due_at' => $s?->final_check_due_at,
+            'post_status' => $s?->post_status,
+            'last_monitored_at' => $s?->last_monitored_at,
             'task' => $task ? [
                 'id' => $task->id,
                 'uuid' => $task->uuid,

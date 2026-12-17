@@ -94,6 +94,127 @@ class InstagramGraphClient
         return ['outcome' => $res['outcome'], 'post' => $res['outcome'] === 'ok' ? $res['data'] : null, 'error' => $res['error']];
     }
 
+    // ------------------------------------------------------------------
+    // Publishing (Instagram Content Publishing API)
+    // ------------------------------------------------------------------
+
+    /**
+     * Publish a post on the contributor's own account: one photo, one video
+     * (published as a Reel) or a carousel of 2–10 items. Instagram downloads
+     * every file from its URL, so each URL must be public HTTPS.
+     *
+     * @param array<int, array{type: 'image'|'video', url: string}> $items
+     * @return array{outcome: string, post: ?array, error: ?string}
+     */
+    public function publish(SocialChannel $channel, string $caption, array $items): array
+    {
+        $token = $this->token($channel);
+        if (!$token) {
+            return ['outcome' => 'token_invalid', 'post' => null, 'error' => 'Instagram connection expired. Reconnect Instagram in your profile.'];
+        }
+        if ($items === [] || count($items) > 10) {
+            return ['outcome' => 'invalid', 'post' => null, 'error' => 'Choose between 1 and 10 photos or videos.'];
+        }
+
+        $owner = $this->base() . '/' . rawurlencode($this->igUserId($channel, $token));
+        $carousel = count($items) > 1;
+
+        // 1. One container per file.
+        $children = [];
+        foreach ($items as $item) {
+            $params = $item['type'] === 'video'
+                ? ['media_type' => $carousel ? 'VIDEO' : 'REELS', 'video_url' => $item['url']]
+                : ['image_url' => $item['url']];
+            $params += $carousel ? ['is_carousel_item' => 'true'] : ['caption' => $caption];
+
+            $res = $this->post($owner . '/media', $params + ['access_token' => $token]);
+            if ($res['outcome'] !== 'ok' || empty($res['data']['id'])) {
+                return ['outcome' => $res['outcome'] === 'ok' ? 'unavailable' : $res['outcome'], 'post' => null, 'error' => $res['error'] ?? 'Instagram did not accept the file.'];
+            }
+            $children[] = ['id' => (string) $res['data']['id'], 'video' => $item['type'] === 'video'];
+        }
+
+        // Videos are processed by Instagram before they can be published.
+        foreach ($children as $child) {
+            if ($child['video'] && ($wait = $this->waitUntilReady($child['id'], $token)) !== null) {
+                return ['outcome' => 'invalid', 'post' => null, 'error' => $wait];
+            }
+        }
+
+        // 2. Carousel: one parent container holding the items.
+        $creationId = $children[0]['id'];
+        if ($carousel) {
+            $res = $this->post($owner . '/media', [
+                'media_type' => 'CAROUSEL', 'caption' => $caption,
+                'children' => implode(',', array_column($children, 'id')), 'access_token' => $token,
+            ]);
+            if ($res['outcome'] !== 'ok' || empty($res['data']['id'])) {
+                return ['outcome' => $res['outcome'] === 'ok' ? 'unavailable' : $res['outcome'], 'post' => null, 'error' => $res['error'] ?? 'Instagram did not accept the carousel.'];
+            }
+            $creationId = (string) $res['data']['id'];
+            if (($wait = $this->waitUntilReady($creationId, $token)) !== null) {
+                return ['outcome' => 'invalid', 'post' => null, 'error' => $wait];
+            }
+        }
+
+        // 3. Publish.
+        $res = $this->post($owner . '/media_publish', ['creation_id' => $creationId, 'access_token' => $token]);
+        if ($res['outcome'] !== 'ok' || empty($res['data']['id'])) {
+            return ['outcome' => $res['outcome'] === 'ok' ? 'unavailable' : $res['outcome'], 'post' => null, 'error' => $res['error'] ?? 'Instagram did not publish the post.'];
+        }
+
+        // 4. Read it back for the permalink and timestamp.
+        $mediaId = (string) $res['data']['id'];
+        $read = $this->get($this->base() . '/' . rawurlencode($mediaId), ['fields' => self::MEDIA_FIELDS, 'access_token' => $token]);
+        $post = $read['outcome'] === 'ok' ? $read['data'] : ['id' => $mediaId, 'caption' => $caption, 'timestamp' => now()->toIso8601String()];
+
+        return ['outcome' => 'ok', 'post' => $post + ['id' => $mediaId], 'error' => null];
+    }
+
+    /** The Instagram professional account id to publish to. */
+    private function igUserId(SocialChannel $channel, string $token): string
+    {
+        $me = $this->get($this->base() . '/me', ['fields' => 'user_id,username', 'access_token' => $token]);
+
+        return (string) ($me['data']['user_id'] ?? $channel->oauth_provider_user_id ?: 'me');
+    }
+
+    /** Wait for a container to finish processing. Returns an error message, or null when ready. */
+    private function waitUntilReady(string $containerId, string $token): ?string
+    {
+        $deadline = microtime(true) + max(5, (int) config('verification.instagram.publish_wait_seconds', 90));
+        do {
+            $res = $this->get($this->base() . '/' . rawurlencode($containerId), ['fields' => 'status_code,status', 'access_token' => $token]);
+            $status = strtoupper((string) ($res['data']['status_code'] ?? ''));
+            if ($status === 'FINISHED' || $status === 'PUBLISHED') {
+                return null;
+            }
+            if (in_array($status, ['ERROR', 'EXPIRED'], true)) {
+                return 'Instagram could not process this file (' . ($res['data']['status'] ?? $status) . '). Check the format and size.';
+            }
+            if ($res['outcome'] !== 'ok' && $res['outcome'] !== 'unavailable') {
+                return $res['error'] ?? 'Instagram could not process this file.';
+            }
+            usleep(3_000_000);
+        } while (microtime(true) < $deadline);
+
+        return 'Instagram is still processing the video. Try again in a few minutes.';
+    }
+
+    /** @return array{outcome: string, data: ?array, error: ?string} */
+    private function post(string $url, array $params): array
+    {
+        try {
+            $res = Http::timeout(60)->acceptJson()->asForm()->post($url, $params);
+        } catch (\Throwable $e) {
+            Log::warning('Instagram API unreachable', ['error' => $e->getMessage()]);
+
+            return ['outcome' => 'unavailable', 'data' => null, 'error' => 'Instagram API unreachable.'];
+        }
+
+        return $this->classify($res);
+    }
+
     /** "ABC123" from instagram.com/p/ABC123/, /reel/ABC123, /reels/…, /tv/… */
     public static function shortcode(string $url): ?string
     {

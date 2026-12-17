@@ -31,7 +31,20 @@ class SocialChannel extends Model
         'last_robo_check_at' => 'datetime',
     ];
 
-    protected $appends = ['connection_health'];
+    protected $appends = ['connection_health', 'can_publish'];
+
+    /**
+     * Instagram only: the user granted the publishing permission, so posts
+     * can be published from the task page (and publishing is switched on).
+     */
+    public function getCanPublishAttribute(): bool
+    {
+        return $this->platform === 'instagram'
+            && $this->connected_via === 'oauth'
+            && (bool) config('verification.instagram.publish_enabled')
+            && str_contains((string) ($this->attributes['oauth_scopes'] ?? ''), \App\Services\Social\SocialOAuthService::INSTAGRAM_PUBLISH_SCOPE)
+            && $this->connection_health !== 'expired';
+    }
 
     /**
      * Health of an official (OAuth) connection: connected | expiring (within

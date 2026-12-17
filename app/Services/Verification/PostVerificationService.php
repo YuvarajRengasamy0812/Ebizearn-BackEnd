@@ -171,6 +171,15 @@ class PostVerificationService
                     'platform_post_url' => (string) ($api['post']['permalink'] ?? $igUrl),
                     'platform_posted_at' => isset($api['post']['timestamp']) ? Carbon::parse($api['post']['timestamp']) : null,
                 ])->saveQuietly();
+                // Start the 6-hourly watch (InstagramPostMonitor) from this caption.
+                if ($submission->post_status === null) {
+                    $submission->forceFill([
+                        'post_caption' => (string) ($api['post']['caption'] ?? ''),
+                        'post_status' => 'live',
+                        'post_status_changed_at' => now(),
+                        'last_monitored_at' => now(),
+                    ])->saveQuietly();
+                }
             }
 
             $record = $this->record($submission, 'initial', $outcome, $reason, $api, $ai, null, $risk);
@@ -325,6 +334,14 @@ class PostVerificationService
         }
 
         $apiOk = empty($problems);
+
+        // Published from eBizEarn through the official API: the server made
+        // the post itself, so there is no screenshot to compare — the API
+        // check (right account, after the task started, required text) is
+        // the proof.
+        if ($apiOk && !$isYouTube && $submission->published_via === 'ebizearn') {
+            $aiOk = true;
+        }
         if ($apiOk && !$aiOk) {
             $problems[] = $ai['available'] ? 'AI is not sure the screenshot matches (' . $ai['confidence'] . '%)' : 'AI review unavailable';
         }

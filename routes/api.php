@@ -210,6 +210,10 @@ Route::prefix('v1')->group(function () {
             Route::post('/tasks/{id}/submit', [TaskController::class, 'submit']);
             // The post text this contributor copies (own AI version in auto mode).
             Route::get('/tasks/{id}/content', [TaskController::class, 'content'])->middleware('throttle:30,1');
+            // Post to Instagram from the task page (official publishing API);
+            // the post becomes the proof and is watched every 6 hours.
+            Route::get('/tasks/{id}/instagram', [\App\Http\Controllers\Api\V1\InstagramPublishController::class, 'status'])->middleware('throttle:60,1');
+            Route::post('/tasks/{id}/instagram/publish', [\App\Http\Controllers\Api\V1\InstagramPublishController::class, 'publish'])->middleware('throttle:6,1');
         });
 
         // Contributor Wallet Operations (Round 2: wallet actions gated on

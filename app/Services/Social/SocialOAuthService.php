@@ -20,6 +20,17 @@ class SocialOAuthService
 {
     public const INSTAGRAM_SCOPES = 'instagram_business_basic';
 
+    /** Extra permission for publishing from the task page (Meta App Review). */
+    public const INSTAGRAM_PUBLISH_SCOPE = 'instagram_business_content_publish';
+
+    /** Scopes to ask for: read-only, plus publishing once it is switched on. */
+    public static function instagramScopes(): string
+    {
+        return config('verification.instagram.publish_enabled')
+            ? self::INSTAGRAM_SCOPES . ',' . self::INSTAGRAM_PUBLISH_SCOPE
+            : self::INSTAGRAM_SCOPES;
+    }
+
     public function __construct(private SocialConnectSettings $settings)
     {
     }
@@ -72,7 +83,7 @@ class SocialOAuthService
             'instagram' => 'https://www.instagram.com/oauth/authorize?' . http_build_query([
                 'enable_fb_login' => 0, 'force_reauth' => 'true',
                 'client_id' => $clientId, 'redirect_uri' => $redirect, 'response_type' => 'code',
-                'scope' => self::INSTAGRAM_SCOPES, 'state' => $this->makeState($userId, $platform),
+                'scope' => self::instagramScopes(), 'state' => $this->makeState($userId, $platform),
             ]),
             'google' => 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query([
                 'client_id' => $clientId, 'redirect_uri' => $redirect, 'response_type' => 'code',
@@ -184,7 +195,7 @@ class SocialOAuthService
 
         return [
             'access_token' => $row['access_token'] ?? null,
-            'scopes' => is_array($permissions) ? implode(',', $permissions) : ($permissions ?: self::INSTAGRAM_SCOPES),
+            'scopes' => is_array($permissions) ? implode(',', $permissions) : ($permissions ?: self::instagramScopes()),
         ];
     }
 

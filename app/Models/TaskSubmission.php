@@ -50,6 +50,10 @@ class TaskSubmission extends Model
         'final_check_due_at' => 'datetime',
         'final_checked_at' => 'datetime',
         'final_check_attempts' => 'integer',
+        // Instagram publish + 6-hourly post monitoring.
+        'post_status_changed_at' => 'datetime',
+        'last_monitored_at' => 'datetime',
+        'monitor_failures' => 'integer',
     ];
 
     protected static function booted(): void

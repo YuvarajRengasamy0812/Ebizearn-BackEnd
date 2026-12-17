@@ -323,6 +323,11 @@ class TaskHistoryController extends Controller
             'reward_status' => $s?->reward_status,
             'final_check_due_at' => $s?->final_check_due_at,
             'auto_verify_status' => $s?->auto_verify_status,
+            // 6-hourly Instagram post watch.
+            'post_status' => $s?->post_status,
+            'last_monitored_at' => $s?->last_monitored_at,
+            'published_via' => $s?->published_via,
+            'post_url' => $s?->platform_post_url,
             'proof' => [
                 'has_link' => !empty($proof['url']),
                 'images' => $files->filter(fn ($f) => str_starts_with((string) $f->mime_type, 'image/'))->count(),
